@@ -1,0 +1,68 @@
+name: DevSecOps Pipeline
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: pip install -r requirements.txt pytest
+      - run: python -m pytest -q
+
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0   # tum git gecmisini tara
+      - run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.28.0 git /repo --redact -v
+
+  sast:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: pip install semgrep
+      - run: semgrep scan --config p/python --config p/flask --error
+
+  sca:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: >
+          docker run --rm -v "$PWD:/src" ghcr.io/aquasecurity/trivy:0.74.0
+          fs --scanners vuln --severity HIGH,CRITICAL --exit-code 1 /src
+
+  image-and-dast:
+    needs: [test, secret-scan, sast, sca]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker build -t sigorta:ci .
+      - name: Image scan
+        run: >
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock
+          ghcr.io/aquasecurity/trivy:0.74.0
+          image --severity CRITICAL --ignore-unfixed --exit-code 1 sigorta:ci
+      - name: Uygulamayi baslat
+        run: |
+          docker run -d --name app -p 5000:5000 sigorta:ci
+          curl --retry 10 --retry-delay 2 --retry-all-errors -f http://localhost:5000/
+      - name: DAST (OWASP ZAP)
+        run: |
+          mkdir zap && chmod 777 zap
+          docker run --rm --network host -v "$PWD/zap:/zap/wrk" ghcr.io/zaproxy/zaproxy:stable \
+            zap-baseline.py -t http://localhost:5000 -r report.html -I
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: zap-report
+          path: zap/
+
+  deploy:
+    needs: image-and-dast
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Tum kontroller gecti. Deploy (simulasyon)."
