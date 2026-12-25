@@ -121,4 +121,20 @@ def claim(policy_id):
     db().execute("INSERT INTO claims(policy_id, text) VALUES (?,?)",
                  (policy_id, request.form.get("text", "")[:500]))
     db().commit()
-    return redirect("/")
+
+return redirect("/")
+
+# Monitoring & Logging
+app.logger.setLevel("INFO")
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+
+@app.after_request
+def log_request(resp):
+    level = 30 if resp.status_code >= 400 else 20  # WARNING / INFO
+    app.logger.log(level, "%s %s -> %s", request.method, request.path, resp.status_code)
+    return resp
