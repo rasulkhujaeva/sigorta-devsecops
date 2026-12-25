@@ -68,23 +68,74 @@ def security_headers(resp):
     return resp
 
 
-LOGIN = """<!doctype html><title>Sigorta</title><h1>Sigorta Giris</h1>
+CSS = """
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,Segoe UI,sans-serif;background:#f1f5f9;color:#0f172a;min-height:100vh}
+header{background:#0f3d6e;color:#fff;padding:16px 24px;display:flex;justify-content:space-between;align-items:center}
+header strong{font-size:20px}
+header form{display:flex;gap:12px;align-items:center}
+main{max-width:960px;margin:32px auto;padding:0 20px}
+h1{margin-bottom:4px}h2{margin:32px 0 12px;font-size:20px}
+.muted{color:#64748b}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:20px;margin-top:20px}
+.card{background:#fff;border-radius:14px;padding:24px;box-shadow:0 4px 18px rgba(15,61,110,.1)}
+.card h3{margin:10px 0 4px}
+.badge{display:inline-block;background:#dcfce7;color:#166534;border-radius:99px;padding:3px 12px;font-size:13px}
+input{width:100%;padding:11px 12px;margin-top:12px;border:1px solid #cbd5e1;border-radius:8px;font-size:15px}
+button{background:#1d6fd1;color:#fff;border:0;border-radius:8px;padding:11px 18px;font-size:15px;cursor:pointer;margin-top:12px}
+button:hover{background:#155aab}
+header button{margin:0;background:transparent;border:1px solid #fff}
+.login{max-width:400px;margin:10vh auto;padding:0 20px;text-align:center}
+.login button{width:100%}
+table{width:100%;border-collapse:collapse}
+td,th{text-align:left;padding:10px;border-bottom:1px solid #e2e8f0;overflow-wrap:anywhere}
+"""
+
+LOGIN = """<!doctype html><html lang="tr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Güven Sigorta</title><link rel="stylesheet" href="/style.css"></head><body>
+<div class="login"><div class="card">
+<h1>Güven Sigorta</h1><p class="muted">Müşteri portalına giriş yapın</p>
 <form method="post" action="/login">
 <input type="hidden" name="csrf" value="{{ token }}">
-<input name="name" placeholder="kullanici">
-<input name="password" type="password" placeholder="sifre">
-<button>Giris</button></form>"""
+<input name="name" placeholder="Kullanıcı adı" required>
+<input name="password" type="password" placeholder="Şifre" required>
+<button>Giriş yap</button></form></div></div></body></html>"""
 
-HOME = """<!doctype html><title>Policelerim</title><h1>Policelerim</h1>
+HOME = """<!doctype html><html lang="tr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Policelerim</title><link rel="stylesheet" href="/style.css"></head><body>
+<header><strong>Güven Sigorta</strong>
+<form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ token }}">
+<span>{{ user }}</span><button>Çıkış</button></form></header>
+<main><h1>Hoş geldiniz</h1><p class="muted">Poliçelerinizi görüntüleyin ve hasar bildirin.</p>
+<div class="grid">
 {% for pid, ptype in policies %}
-<h2>#{{ pid }} {{ ptype }}</h2>
+<div class="card"><span class="badge">Aktif</span>
+<h3>{{ ptype }} Poliçesi</h3><p class="muted">Poliçe No: {{ pid }}</p>
 <form method="post" action="/claim/{{ pid }}">
 <input type="hidden" name="csrf" value="{{ token }}">
-<input name="text" placeholder="Hasar aciklamasi" required>
-<button>Hasar bildir</button></form>
+<input name="text" placeholder="Hasar açıklaması" maxlength="500" required>
+<button>Hasar bildir</button></form></div>
 {% endfor %}
-<h2>Hasar basvurulari</h2>
-<ul>{% for c in claims %}<li>{{ c[0] }}</li>{% endfor %}</ul>"""
+</div>
+<h2>Hasar başvurularım</h2><div class="card">
+{% if claims %}<table><tr><th>No</th><th>Poliçe</th><th>Açıklama</th><th>Durum</th></tr>
+{% for cid, ptype, text in claims %}<tr><td>{{ cid }}</td><td>{{ ptype }}</td><td>{{ text }}</td>
+<td><span class="badge">Alındı</span></td></tr>{% endfor %}</table>
+{% else %}<p class="muted">Henüz başvuru yok.</p>{% endif %}
+</div></main></body></html>"""
+
+
+@app.get("/style.css")
+def style():
+    return CSS, {"Content-Type": "text/css; charset=utf-8"}
+
+
+@app.post("/logout")
+def logout():
+    session.clear()
+    return redirect("/")
 
 
 @app.get("/")
@@ -94,9 +145,10 @@ def home():
     uid = session["uid"]
     policies = db().execute("SELECT id, type FROM policies WHERE user_id = ?", (uid,)).fetchall()
     claims = db().execute(
-        "SELECT c.text FROM claims c JOIN policies p ON p.id = c.policy_id WHERE p.user_id = ?",
+        "SELECT c.id, p.type, c.text FROM claims c JOIN policies p ON p.id = c.policy_id WHERE p.user_id = ?",
         (uid,)).fetchall()
-    return render_template_string(HOME, policies=policies, claims=claims, token=csrf_token())
+    return render_template_string(HOME, policies=policies, claims=claims, token=csrf_token(),
+                                  user=session.get("name", ""))
 
 
 @app.post("/login")
@@ -108,6 +160,7 @@ def login():
         abort(401)
     session.clear()
     session["uid"] = row[0]
+    session["name"] = request.form["name"]
     return redirect("/")
 
 
