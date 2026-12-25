@@ -121,8 +121,8 @@ def claim(policy_id):
     db().execute("INSERT INTO claims(policy_id, text) VALUES (?,?)",
                  (policy_id, request.form.get("text", "")[:500]))
     db().commit()
+    return redirect("/")
 
-return redirect("/")
 
 # Monitoring & Logging
 app.logger.setLevel("INFO")
