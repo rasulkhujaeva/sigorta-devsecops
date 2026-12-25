@@ -21,3 +21,9 @@ def test_cannot_use_other_users_policy():
     c = app.test_client()
     login(c)
     assert c.post("/claim/2", data={"text": "x", "csrf": token(c)}).status_code == 403
+
+
+def test_health():
+    r = app.test_client().get("/health")
+    assert r.status_code == 200
+    assert r.get_json() == {"status": "ok"}
